@@ -188,6 +188,8 @@ body.screenmode main{max-width:none;padding:0}
 #presBar button{background:#1F4A26;color:#fff;border:1px solid #2E6B38;border-radius:999px;padding:6px 11px;font-size:12.5px;font-weight:600}
 #presBar .pb-sp{flex:1}
 body.pres{padding-bottom:64px}
+.colLbl span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:700 11px/1 system-ui,sans-serif;color:#102a43;background:rgba(255,255,255,.82);padding:2px 6px;border-radius:9px;box-shadow:0 1px 3px rgba(0,0,0,.25);pointer-events:none}
+.mapLeg{background:rgba(255,255,255,.92);padding:6px 8px;border-radius:8px;font:11px/1.5 system-ui,sans-serif;color:#222;box-shadow:0 1px 4px rgba(0,0,0,.3)}.mapLeg i{display:inline-block;width:16px;height:5px;border-radius:3px;margin-right:6px;vertical-align:middle}
 #tourBar{position:fixed;left:0;right:0;bottom:0;z-index:90;display:flex;justify-content:center;padding:10px;padding-bottom:max(10px,env(safe-area-inset-bottom));pointer-events:none}
 body.pres #tourBar{bottom:48px}
 #tourBar .tb-in{pointer-events:auto;background:#fff;color:#14281a;border:2px solid var(--green);border-radius:14px;padding:12px 14px;max-width:640px;width:100%;box-shadow:0 8px 30px rgba(0,0,0,.3)}
@@ -305,7 +307,7 @@ const SCHOOL = {
   cbse: 'CBSE Affiliation No. 2230086 · School Code 35085',
   event: "National Children's Science Congress 2026–27", theme: 'Sub-theme R5: Waste Management',
   title: 'Project on Solid Waste Segregation (WasteWise Daporijo)',
-  team: 'David Pakri Nirin (Class 9, leader) · Yumgam Sorum Tamin (Class 10)', guide: 'Nikhil Anil',
+  team: 'Yumgam Sorum Tamin (Class 10, Group Leader) · David Pakri Nirin (Class 9, Co-worker)', guide: 'Nikhil Anil',
 };
 const S = { st: null, token: null, role: null, name: null, live: null, paths: {}, timers: [], maps: {}, view: null, hh: null, gen: 0, anims: [] };
 try { S.token = sessionStorage.getItem('ww_tok'); S.role = sessionStorage.getItem('ww_role'); S.name = sessionStorage.getItem('ww_name'); } catch (e) {}
@@ -392,7 +394,7 @@ function fixDepot(st) {
 async function loadStatic() { S.st = fixDepot(await api('static')); S.paths = {}; applyConfig(); return S.st; }
 function applyConfig() {
   const r = $('#ribbon');
-  if (S.st && S.st.config.DemoMode) { r.classList.remove('hide'); r.textContent = T('Simulation mode: trips, pickups and weights are simulated. Roads, places, dump sites and survey data are real.', 'सिमुलेशन मोड: ट्रिप, पिकअप और वज़न सिम्युलेटेड हैं। सड़कें, स्थान, कचरा स्थल और सर्वे डेटा असली हैं।'); }
+  if (S.st && S.st.config.DemoMode) { r.classList.remove('hide'); r.textContent = T('Prototype. Trips, pickups, weights and fines are partly simulated for ease of demonstration. Roads, places, dump sites and survey data are real.', 'प्रोटोटाइप। ट्रिप, पिकअप, वज़न और जुर्माने प्रदर्शन की सुविधा के लिए आंशिक रूप से सिम्युलेटेड हैं। सड़कें, स्थान, कचरा स्थल और सर्वे डेटा असली हैं।'); }
   else r.classList.add('hide');
 }
 
@@ -596,13 +598,45 @@ function truckLayer(map, opts) {
   return api_;
 }
 
+const AUTO = { on: false, phase: '' };
+
+/* Road-survey layer: DAPO 100 survey (form FS1), road segments with GPS start and end points. Straight lines between the two points. */
+const ROADSURVEY = [["DPO-R001","Colony Road",0.47,5.7,"Small pickup","ends in Cremation ground",[[27.984317,94.224891],[27.98273,94.229315]]],["DPO-R001-01","",0.29,null,"","",[[27.984494,94.226598],[27.98276,94.229253]]],["DPO-R001-02","",0.11,null,"","",[[27.98489,94.227402],[27.98439,94.227964]]],["DPO-R001-03","",0.02,null,"","",[[27.985217,94.22764],[27.985286,94.228186]]],["DPO-R001-04","",0.0,null,"","",[[27.984474,94.228186],[27.984519,94.228582]]],["DPO-R001-05","",0.11,null,"","",[[27.984541,94.228077],[27.983958,94.227158]]],["DPO-R001-06","",0.01,null,"","",[[27.984392,94.228226],[27.984312,94.227978]]],["DPO-R001-07","",0.03,null,"","",[[27.984447,94.228228],[27.984235,94.228609]]],["DPO-R003","Market Road",0.78,8.0,"Large truck","Ends in Tigre Colony Junction",[[27.986027,94.220486],[27.991413,94.220548]]],["DPO-R003-04","",0.17,null,"","",[[27.990223,94.221839],[27.990318,94.222557]]],["DPO-R006","",0.14,null,"","",[[27.989417,94.224435],[27.988446,94.225365]]],["DPO-R002","",null,null,"","",[[27.992878,94.218227]]],["DPO-R003-01","",null,null,"","",[[27.987194,94.221821]]],["DPO-R003-02","",null,null,"","",[[27.988564,94.222549]]],["DPO-R003-03","",null,null,"","",[[27.990032,94.221563]]],["DPO-R005","",null,null,"","",[[27.989417,94.224435]]],["DPO-R007","",null,null,"","",[[27.992729,94.223067]]]];
+function surveyLayer() {
+  const g = L.layerGroup();
+  ROADSURVEY.forEach(r => {
+    const p = r[6], id = r[0], main = !/-\d+$/.test(id);
+    const col = r[4] === 'Large truck' ? '#2E7D32' : r[4] === 'Small pickup' ? '#EF6C00' : '#607D8B';
+    const tip = `<b>${esc(id)}</b>${r[1] ? ' · ' + esc(r[1]) : ''}<br>${r[2] ? r[2] + ' km' : ''}${r[3] ? ' · ' + r[3] + ' m wide' : ''}${r[4] ? ' · ' + esc(r[4]) : ''}${r[5] ? '<br>' + esc(r[5]) : ''}`;
+    if (p.length > 1) L.polyline(p, { color: col, weight: main ? 6 : 3.5, opacity: .85, dashArray: r[4] ? null : '6 5', lineCap: 'round' }).bindTooltip(tip, { sticky: true }).addTo(g);
+    else L.circleMarker(p[0], { radius: 4, color: '#fff', weight: 1, fillColor: '#607D8B', fillOpacity: 1 }).bindTooltip(tip).addTo(g);
+  });
+  return g;
+}
+function colonyLayer() {
+  const g = L.layerGroup(), by = {};
+  ((S.st && S.st.places) || []).forEach(p => { if (p.Colony && num(p.Lat) && num(p.Lng)) { const o = by[p.Colony] = by[p.Colony] || { a: 0, b: 0, n: 0 }; o.a += num(p.Lat); o.b += num(p.Lng); o.n++; } });
+  Object.keys(by).forEach(k => { const o = by[k]; L.marker([o.a / o.n, o.b / o.n], { interactive: false, icon: L.divIcon({ className: 'colLbl', html: `<span>${esc(k)}</span>`, iconSize: [0, 0] }) }).addTo(g); });
+  return g;
+}
 /* ---------- maps ---------- */
 function makeMap(el, opts) {
   if (!window.L) { el.innerHTML = '<p class="muted" style="padding:20px">Map library missing.</p>'; return null; }
   const c = S.st.config;
   const m = L.map(el, { zoomControl: true, attributionControl: true }).setView([c.MapCenterLat, c.MapCenterLng], (opts && opts.zoom) || 15);
   const dark = opts && opts.dark;
-  L.tileLayer(dark ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png' : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' + (dark ? ' &copy; CARTO' : '') }).addTo(m);
+  const street = L.tileLayer(dark ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png' : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' + (dark ? ' &copy; CARTO' : '') }).addTo(m);
+  const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagery &copy; Esri' });
+  const bases = {}; bases[T('Street', 'सड़क')] = street; bases[T('Satellite', 'सैटेलाइट')] = sat;
+  const over = {};
+  if (!(opts && opts.plain)) {
+    const sv = surveyLayer().addTo(m), cl = colonyLayer().addTo(m);
+    over[T('Surveyed roads (DAPO 100)', 'सर्वे की सड़कें (DAPO 100)')] = sv; over[T('Colony names', 'कॉलोनी के नाम')] = cl;
+    const lg = L.control({ position: 'bottomleft' });
+    lg.onAdd = () => { const d = L.DomUtil.create('div', 'mapLeg'); d.innerHTML = `<div><i style="background:#2E7D32"></i>${esc(T('Large truck can enter', 'बड़ा ट्रक जा सकता है'))}</div><div><i style="background:#EF6C00"></i>${esc(T('Small pickup only', 'सिर्फ छोटा पिकअप'))}</div><div><i style="background:#607D8B"></i>${esc(T('Surveyed, access not rated', 'सर्वे हुआ, पहुँच दर्ज नहीं'))}</div>`; return d; };
+    lg.addTo(m);
+  }
+  L.control.layers(bases, over, { collapsed: true, position: 'topright' }).addTo(m);
   setTimeout(() => { try { if (m._loaded && m._container && m._container.isConnected) m.invalidateSize(); } catch (e) {} }, 150);
   return m;
 }
@@ -641,8 +675,6 @@ const NIC = {
 const NI = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${NIC[n] || ''}</svg>`;
 const NAV = [
   ['#/', 'Dashboard', 'डैशबोर्ड', 'home'],
-  ['#/evidence', 'Evidence', 'प्रमाण', 'chart'],
-  ['#/method', 'Method', 'विधि', 'flask'],
   ['#/citizen', 'Citizen', 'नागरिक', 'user'],
   ['#/driver', 'Driver', 'चालक', 'truck'],
   ['#/mrf', 'MRF', 'एमआरएफ', 'recycle'],
@@ -654,13 +686,14 @@ function hhId() { try { return localStorage.getItem('ww_hh') || ''; } catch (e) 
 function hasIdentity() { if (S.token || hhId()) return true; try { return sessionStorage.getItem('ww_guest') === '1'; } catch (e) { return !!S.guest; } }
 function renderHeader() {
   const who = S.token ? esc(T(ROLE_LABEL[S.role] ? ROLE_LABEL[S.role][0] : S.role, ROLE_LABEL[S.role] ? ROLE_LABEL[S.role][1] : S.role)) : '';
-  $('.top').innerHTML = `<img class="lgo" src="logo.png" alt="WasteWise Daporijo"><div style="min-width:0"><div class="ttl">WasteWise ${opsWord(!S.opsShown)}</div><div class="sub">${esc(SCHOOL.name)} · Daporijo</div></div><div class="sp"></div>
-    <button class="chip fill" id="bTour">▶ ${LANG === 'hi' ? 'टूर' : 'Tour'}</button><button class="chip" id="bPres">${LANG === 'hi' ? 'प्रस्तुति' : 'Present'}</button>
+  $('.top').innerHTML = `<img class="lgo" src="logo.png" alt="WasteWise Daporijo"><div style="min-width:0"><div class="ttl">WasteWise ${opsWord(!S.opsShown)}</div><div class="sub">${esc(T('Prototype by ', 'प्रोटोटाइप: '))}${esc(SCHOOL.name)}, Daporijo</div></div><div class="sp"></div>
+    <button class="chip" id="bEvid">${LANG === 'hi' ? 'प्रमाण' : 'Evidence'}</button><button class="chip" id="bMeth">${LANG === 'hi' ? 'विधि' : 'Method'}</button><button class="chip fill" id="bPres">${LANG === 'hi' ? 'प्रस्तुति' : 'Present'}</button>
     <button class="chip" id="bLang">${LANG === 'mix' ? 'EN + हिं' : LANG === 'en' ? 'English' : 'हिन्दी'}</button>
     ${hasIdentity() ? `<button class="chip" id="bOut" title="${S.token ? who : esc(hhId())}">⎋ ${esc(T('Log out', 'लॉग आउट'))}</button>` : ''}
     <img class="school" src="school.png" alt="Vivekananda Public School" onerror="this.style.display='none'">`;
   $('#bLang').onclick = cycleLang;
-  $('#bTour').onclick = () => tourStart();
+  $('#bEvid').onclick = () => { location.hash = '#/evidence'; };
+  $('#bMeth').onclick = () => { location.hash = '#/method'; };
   $('#bPres').onclick = () => presenterOpen();
   if ($('#bOut')) $('#bOut').onclick = () => { logout(); };
   if (!S.opsTimer) S.opsTimer = setTimeout(() => { S.opsShown = true; }, 5000);
@@ -789,7 +822,7 @@ VIEWS.home = async v => {
   const tile = (col, icn, lab, id, sub) => `<div class="tile" style="background:${col}"><div class="tic" style="color:${col}">${NI(icn)}</div><div><small>${esc(lab)}</small><b id="${id}">–</b><em>${esc(sub)}</em></div></div>`;
   v.innerHTML = `
   <div class="card wel"><div><b>${esc(T('Hi, welcome', 'नमस्ते, स्वागत है'))}${nm ? ', ' + esc(nm) : ''}!</b><div class="muted">${esc(SCHOOL.title)} · ${esc(SCHOOL.event)}</div></div><div class="sp"></div>
-    <button class="btn alt" onclick="location.hash='#/method'">${esc(T('Method', 'विधि'))}</button><button class="btn alt" onclick="presenterOpen()">${esc(T('Present', 'प्रस्तुति'))}</button><button class="btn alt" onclick="location.hash='#/judge'">${esc(T('Judge view', 'निर्णायक दृश्य'))}</button><button class="btn" onclick="tourStart()">▶ ${esc(T('Start the tour', 'टूर शुरू करें'))}</button></div>
+    <button class="btn alt" onclick="location.hash='#/method'">${esc(T('Method', 'विधि'))}</button><button class="btn alt" onclick="presenterOpen()">${esc(T('Present', 'प्रस्तुति'))}</button><button class="btn alt" onclick="location.hash='#/judge'">${esc(T('Judge view', 'निर्णायक दृश्य'))}</button></div>
   <div class="dg1">
     <div class="card dc">${fieldTag()}<h4>${esc(T('Households surveyed', 'सर्वे किए घर'))}</h4><div class="big">${hhN}</div><div class="sub2">${esc(T(`${EVID.hh.colonies} colonies · ${EVID.hh.from} to ${EVID.hh.to}`, `${EVID.hh.colonies} कॉलोनियाँ · ${EVID.hh.from} से ${EVID.hh.to}`))}</div><div class="mseg">${seg}</div><div class="mleg">${leg}</div></div>
     <div class="card dc">${fieldTag()}<h4>${esc(T('Dump sites mapped', 'मापे गए कचरा-स्थल'))}</h4><div class="big">${EVID.dumpRecords}</div><div class="sub2">${esc(T(`${EVID.dumpGeo} with GPS and photo`, `${EVID.dumpGeo} में GPS और फोटो`))}</div><div class="mseg"><i style="width:${(100 * EVID.dumpGeo / EVID.dumpRecords).toFixed(1)}%;background:#3FA2F7"></i><i style="flex:1;background:#E6E9F0"></i></div><div class="mleg"><span><i style="background:#3FA2F7"></i>GPS ${EVID.dumpGeo}</span><span><i style="background:#E6E9F0"></i>${esc(T('no GPS', 'GPS नहीं'))} ${EVID.dumpRecords - EVID.dumpGeo}</span></div></div>
@@ -915,7 +948,7 @@ function reportDump(h) {
     <label class="f">${esc(T('Short note', 'छोटा नोट'))}</label><input class="i" id="rdNote" maxlength="80" placeholder="${esc(T('example: plastic near the stream', 'जैसे: नाले के पास प्लास्टिक'))}">
     <div class="row" style="margin-top:10px"><button class="btn grey sm" id="rdGps">📍 ${esc(T('Use my location', 'मेरी लोकेशन'))}</button><div class="sp"></div><button class="btn" id="rdSend">${esc(T('Send report', 'रिपोर्ट भेजें'))}</button><button class="btn grey" id="rdNo">${esc(T('Cancel', 'रद्द करें'))}</button></div><p class="muted" id="rdMsg"></p>`);
   const c0 = [num(h.Lat), num(h.Lng)];
-  const rm = makeMap($('#rdMap'), { zoom: 17 }); let pin = null, pt = c0.slice();
+  const rm = makeMap($('#rdMap'), { zoom: 17, plain: true }); let pin = null, pt = c0.slice();
   const put = ll => { pt = [ll.lat !== undefined ? ll.lat : ll[0], ll.lng !== undefined ? ll.lng : ll[1]]; if (pin) pin.setLatLng(pt); else pin = L.marker(pt, { icon: dot('🗑', '#C62828', 30) }).addTo(rm); };
   if (rm) { rm.setView(c0, 17); put(c0); rm.on('click', e => put(e.latlng)); }
   $('#rdGps').onclick = () => { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition(p => { put([p.coords.latitude, p.coords.longitude]); if (rm) rm.setView(pt, 18); }, () => toast(T('Could not get location. Tap the map.', 'लोकेशन नहीं मिली। नक्शे पर दबाएँ।'), true)); };
@@ -1036,7 +1069,7 @@ async function citizenHome(v, d) {
   loadNotices(); setTimer(loadNotices, 6000);
   $('#cSwitch').onclick = () => { try { localStorage.removeItem('ww_hh'); } catch (e) {} route(); };
 
-  const m = makeMap($('#cMap'), { zoom: 16 }); S.maps.cMap = m;
+  const m = makeMap($('#cMap'), { zoom: 16, plain: true }); S.maps.cMap = m;
   let truck = null, lastKind = null, stopMk = null, drawnRoute = null;
   if (m) {
     const hp = [num(h.Lat), num(h.Lng)];
@@ -1105,6 +1138,7 @@ VIEWS.driver = async v => {
     try { const d = await api('startTrip', { routeId: $('#dRoute').value, vehicleId: $('#dVeh').value }); await driverTrip(v, d.trip); }
     catch (e) { $('#dMsg').textContent = e.message; }
   };
+  if (AUTO.on && AUTO.phase === 'drive') { AUTO.phase = 'driving'; if (AUTO.route) $('#dRoute').value = AUTO.route; setTimeout(() => { if (AUTO.on && $('#dStart')) $('#dStart').click(); }, 900); }
   $$('[data-end]').forEach(b => b.onclick = async () => {
     if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = T('Sure?', 'पक्का?'); setTimeout(() => { delete b.dataset.sure; b.textContent = T('End', 'खत्म'); }, 4000); return; }
     try { await api('endTrip', { tripId: b.dataset.end }); toast(T('Trip ended.', 'ट्रिप खत्म।')); route(); } catch (e) { toast(e.message, true); }
@@ -1305,7 +1339,23 @@ async function driverTrip(v, trip, loc0) {
   function arrive() {
     clearInterval(D.timer); D.moving = false; D.arrived = true; D.k = D.target; D.spd = 0; D.here = 0;
     D.dist = path.cum[path.stopGi[D.k]]; D.gi = path.stopGi[D.k]; moveTruck(); pingNow(); renderNext();
+    if (AUTO.on && AUTO.phase === 'driving') { if (D.k !== last) autoStop_(); else setTimeout(endTrip, 1500); return; }
     if (D.k !== last) openArrival();
+  }
+  /* auto-run: handle one stop without any pop-up, then drive on */
+  async function autoStop_() {
+    const cur = stops[D.k];
+    try {
+      if (cur.PlaceID === AUTO.place && !AUTO.picked) {
+        const d = await api('pickup', { tripId: trip.TripID, bagId: AUTO.bag, stream: 'Wet', kg: '3.2' });
+        D.pk.push(d.pickup); D.here++; AUTO.picked = true; renderNext(); toast(`${T('Saved', 'सेव हुआ')} · 3.2 kg Wet · ${AUTO.hh}`); await sleep(2200);
+      } else if (!AUTO.skipped && cur.PlaceID !== AUTO.place) {
+        await api('skip', { tripId: trip.TripID, placeId: cur.PlaceID, reason: 'Bags not ready' }); AUTO.skipped = true;
+        toast(T('Stop skipped. The in-charge and the citizen are told.', 'पड़ाव छोड़ा। प्रभारी और नागरिक को बताया गया।')); await sleep(1800);
+      } else await sleep(400);
+    } catch (e) { toast(e.message, true); }
+    D.done.add(cur.PlaceID);
+    if (AUTO.on && AUTO.phase === 'driving') startDrive();
   }
   function startDrive() {
     D.target = nextTarget(); D.moving = true; D.arrived = false; D.here = 0; if (sheet) { try { sheet.close(); } catch (e) {} } renderNext(); try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) {}
@@ -1340,7 +1390,7 @@ async function driverTrip(v, trip, loc0) {
   }
   function pingNow() { D.hb = Date.now(); if (D.mute && Date.now() < D.mute) return; const p = pos(); api('ping', { tripId: trip.TripID, lat: p[0], lng: p[1], gi: D.gi, dist: Math.round(D.dist), seq: Date.now(), spd: D.moving ? D.spd : 0 }, { timeout: 8000 }).catch(() => {}); }
   async function endTrip() {
-    try { await api('endTrip', { tripId: trip.TripID }); D.ended = true; clearInterval(D.timer); if (watch != null) navigator.geolocation.clearWatch(watch); toast(T('Trip ended. Waiting at the MRF.', 'ट्रिप खत्म। एमआरएफ में प्रतीक्षा।')); renderNext(); }
+    try { await api('endTrip', { tripId: trip.TripID }); D.ended = true; clearInterval(D.timer); if (AUTO.on && AUTO.tripRes) { const r = AUTO.tripRes; AUTO.tripRes = null; AUTO.trip = trip.TripID; setTimeout(r, 1500); } if (watch != null) navigator.geolocation.clearWatch(watch); toast(T('Trip ended. Waiting at the MRF.', 'ट्रिप खत्म। एमआरएफ में प्रतीक्षा।')); renderNext(); }
     catch (e) { toast(e.message, true); }
   }
   $('#mDemo').onclick = () => { D.mode = 'demo'; $('#mDemo').classList.add('on', 'good'); $('#mGps').classList.remove('on', 'good'); $('#fWrap').classList.remove('hide'); if (watch != null) { navigator.geolocation.clearWatch(watch); watch = null; } };
@@ -1352,6 +1402,7 @@ async function driverTrip(v, trip, loc0) {
   /* keep the phone awake so pings and the demo drive are not paused when the screen dims */
   (function wl() { try { if (navigator.wakeLock) { const g = S.gen; navigator.wakeLock.request('screen').then(l => { S.timers.push(setInterval(() => { if (g !== S.gen) { try { l.release(); } catch (e) {} } }, 1000)); }).catch(() => {}); document.addEventListener('visibilitychange', function f() { if (S.gen !== g0) { document.removeEventListener('visibilitychange', f); return; } if (document.visibilityState === 'visible') { pingNow(); navigator.wakeLock.request('screen').catch(() => {}); } }); } } catch (e) {} const g0 = S.gen; })();
   moveTruck(); renderNext(); pingNow();
+  if (AUTO.on && AUTO.phase === 'driving') { D.f = 25; AUTO.trip = trip.TripID; setTimeout(() => { if (AUTO.on && !D.moving && !D.ended) startDrive(); }, 1200); }
 }
 
 /* ============================ MRF ============================ */
@@ -1594,7 +1645,7 @@ VIEWS.screen = async v => {
       <div class="pnl" style="flex:1;min-height:0"><h3>${esc(T('Waste collected, last 14 days (kg)', 'पिछले 14 दिन का कचरा (किलो)'))}</h3><div id="sChart"></div></div>
     </div>
     <div class="tick" id="sTick"></div></div>`;
-  $('#sDemo').textContent = S.st.config.DemoMode ? T('Simulation mode · simulated trips · real roads and places', 'सिमुलेशन मोड · सिम्युलेटेड ट्रिप · असली सड़कें और स्थान') : '';
+  $('#sDemo').textContent = S.st.config.DemoMode ? T('Prototype · partly simulated · real roads and places', 'प्रोटोटाइप · आंशिक सिम्युलेटेड · असली सड़कें और स्थान') : '';
   const clock = () => { $('#sClock').textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
   clock(); setTimer(clock, 1000);
   $('#sFull').onclick = () => { try { document.documentElement.requestFullscreen(); } catch (e) {} };
@@ -1976,7 +2027,7 @@ function barRows(rows, total, color) {
   const mx = Math.max.apply(null, rows.map(r => r[1]));
   return rows.map(r => `<div class="hb"><span class="bl">${esc(r[0])}</span><span class="bt"><i style="width:${(100 * r[1] / mx).toFixed(1)}%;background:${color || 'var(--green2)'}"></i></span><span class="bv">${r[1]}${total ? ` <small>${Math.round(100 * r[1] / total)}%</small>` : ''}</span></div>`).join('');
 }
-function backBar() { return `<div class="row" style="margin-bottom:10px"><button class="btn alt sm" onclick="location.hash='#/'">← ${esc(T('Home', 'होम'))}</button><button class="btn alt sm" onclick="tourStart()">▶ ${esc(T('Start the tour', 'टूर शुरू करें'))}</button></div>`; }
+function backBar() { return `<div class="row" style="margin-bottom:10px"><button class="btn alt sm" onclick="location.hash='#/'">← ${esc(T('Home', 'होम'))}</button></div>`; }
 
 /* ============================ EVIDENCE ============================ */
 VIEWS.evidence = async v => {
@@ -2067,7 +2118,7 @@ VIEWS.hill = async v => {
     </div>
     <h3 style="margin-top:14px">${esc(T('How we will test it', 'हम इसे कैसे परखेंगे'))}</h3><ol style="padding-left:20px"><li>${esc(T('Start with a student-led clean-up and awareness, to build trust. Households were not ready to join a trial at this stage.', 'भरोसा बनाने के लिए छात्रों की सफ़ाई और जागरूकता से शुरुआत। घर अभी ट्रायल में शामिल होने को तैयार नहीं थे।'))}</li><li>${esc(T('Then run the service with households that agree, for a few weeks.', 'फिर सहमत घरों के साथ कुछ हफ़्ते सेवा चलाएँ।'))}</li><li>${esc(T('Measure: kg collected, carrier minutes per trip, and how many households still burn or dump.', 'नापें: कितने किलो उठा, वाहक के प्रति ट्रिप मिनट, और कितने घर अब भी जलाते या फेंकते हैं।'))}</li></ol>
     <p class="muted" style="margin-top:8px">${esc(T('Status: mapped and surveyed, not yet tested.', 'स्थिति: मापा और सर्वे किया, अभी परखा नहीं।'))}</p></div>`;
-  const m = makeMap($('#hMap'), { zoom: 17 }); S.maps.hill = m;
+  const m = makeMap($('#hMap'), { zoom: 17, plain: true }); S.maps.hill = m;
   const tr = L.polyline(HILL.track, { color: '#0277BD', weight: 5, opacity: .9 }).addTo(m);
   HILL.hh.forEach((p, i) => L.circleMarker(p, { radius: 7, color: '#fff', weight: 2, fillColor: '#2E7D32', fillOpacity: 1 }).bindTooltip(T('Household ', 'घर ') + (i + 1)).addTo(m));
   L.circleMarker(HILL.dump, { radius: 7, color: '#fff', weight: 2, fillColor: '#C62828', fillOpacity: 1 }).bindTooltip(T('Dump site on file', 'दर्ज कचरा-स्थल')).addTo(m);
@@ -2085,35 +2136,31 @@ VIEWS.judge = async v => {
     ${card('#/hill', '⛰️', 'Next steps: hill colonies', 'अगले कदम: पहाड़ी कॉलोनियाँ', 'Hill Top walk, photos and plan', 'हिल टॉप की यात्रा, फोटो और योजना')}
     ${card('#/citizen', '🏠', 'Try the citizen app', 'नागरिक ऐप आज़माएँ', 'Register a household and get bag QR tags', 'घर पंजीकृत करें और बैग QR टैग पाएँ')}
   </div>
-  <p class="muted" style="margin-top:12px;text-align:center">${esc(T('Staff screens (driver, MRF, in-charge, admin) need a passcode. The team shows them in the tour.', 'स्टाफ स्क्रीन (चालक, एमआरएफ, प्रभारी, एडमिन) के लिए पासकोड चाहिए। टीम इन्हें टूर में दिखाती है।'))}</p>`;
+  <p class="muted" style="margin-top:12px;text-align:center">${esc(T('Staff screens (driver, MRF, in-charge, admin) need a passcode. The team shows them in Present mode.', 'स्टाफ स्क्रीन (चालक, एमआरएफ, प्रभारी, एडमिन) के लिए पासकोड चाहिए। टीम इन्हें टूर में दिखाती है।'))}</p>`;
 };
 
 /* ============================ PRESENTER CONSOLE ============================ */
 function presTokens() { try { return JSON.parse(sessionStorage.getItem('ww_pres') || '{}'); } catch (e) { return {}; } }
 function presHH() { try { return sessionStorage.getItem('ww_presHH') || ''; } catch (e) { return ''; } }
-const PRES_ROLES = [['driver', 'Driver', 'चालक'], ['mrf', 'MRF', 'एमआरएफ'], ['incharge', 'In-charge', 'प्रभारी'], ['admin', 'Admin', 'एडमिन']];
 
 function presenterOpen() {
-  const have = presTokens();
   const m = modal(`<h3>${esc(T('Presenter mode', 'प्रस्तुतकर्ता मोड'))}</h3>
-    <p class="muted" style="margin-bottom:8px">${esc(T('Sign in once. Then switch roles with one tap, and run the tour and Reset demo.', 'एक बार साइन इन करें। फिर एक टैप में भूमिका बदलें, टूर चलाएँ और डेमो रीसेट करें।'))}</p>
-    ${PRES_ROLES.map(r => `<label class="f">${esc(T(r[1], r[2]))} ${have[r[0]] ? '✓' : ''}</label><input class="i" type="password" inputmode="numeric" autocomplete="off" data-r="${r[0]}" placeholder="${have[r[0]] ? esc(T('signed in, leave blank to keep', 'साइन इन है, रखने के लिए खाली छोड़ें')) : esc(T('passcode', 'पासकोड'))}">`).join('')}
-    <label class="f">${esc(T('Demo household ID for the citizen screen (optional, like HH-013)', 'नागरिक स्क्रीन के लिए डेमो हाउसहोल्ड आईडी (वैकल्पिक, जैसे HH-013)'))}</label><input class="i" id="pHH" autocapitalize="characters" value="${esc(presHH())}">
+    <p class="muted" style="margin-bottom:8px">${esc(T('Enter the presenter password once. It opens the Driver, MRF, In-charge and Command screens for the demo household.', 'प्रस्तुतकर्ता पासवर्ड एक बार डालें। इससे डेमो घर के लिए चालक, एमआरएफ, प्रभारी और कमांड स्क्रीन खुलती हैं।'))}</p>
+    <input class="i" id="pCode" type="password" autocomplete="off" autocapitalize="none" placeholder="${esc(T('Presenter password', 'प्रस्तुतकर्ता पासवर्ड'))}">
     <div class="row" style="margin-top:14px"><button class="btn" id="pGo">${esc(T('Start presenting', 'प्रस्तुति शुरू करें'))}</button><button class="btn grey" id="pNo">${esc(T('Cancel', 'रद्द करें'))}</button></div><p class="muted" id="pMsg" style="margin-top:8px"></p>`);
   $('#pNo').onclick = m.close;
-  $('#pGo').onclick = async () => {
-    const out = presTokens(); const msg = $('#pMsg'); msg.textContent = T('Signing in…', 'साइन इन हो रहा है…');
-    for (const inp of $$('input[data-r]', m.el)) {
-      const code = inp.value.trim(); if (!code) continue;
-      try {
-        const d = await api('login', { role: inp.dataset.r, passcode: code, token: '' }, { timeout: 15000 });
-        if (!d.valid) { msg.textContent = T('Wrong passcode for ', 'गलत पासकोड: ') + inp.dataset.r; return; }
-        out[inp.dataset.r] = { token: d.token, name: d.name };
-      } catch (e) { msg.textContent = e.message; return; }
-    }
-    try { sessionStorage.setItem('ww_pres', JSON.stringify(out)); const hh = $('#pHH').value.trim().toUpperCase(); if (hh) sessionStorage.setItem('ww_presHH', hh); else sessionStorage.removeItem('ww_presHH'); sessionStorage.setItem('ww_presOn', '1'); } catch (e) {}
+  const go = async () => {
+    const code = $('#pCode').value.trim(); if (!code) return;
+    const msg = $('#pMsg'); msg.textContent = T('Checking…', 'जाँच हो रही है…'); $('#pGo').disabled = true;
+    try {
+      const d = await api('presentLogin', { code, token: '' }, { timeout: 15000 });
+      if (!d.valid) { msg.textContent = T('Wrong password.', 'गलत पासवर्ड।'); $('#pGo').disabled = false; return; }
+      sessionStorage.setItem('ww_pres', JSON.stringify(d.tokens)); sessionStorage.setItem('ww_presHH', d.demoHH || 'HH-013'); sessionStorage.setItem('ww_presOn', '1');
+    } catch (e) { msg.textContent = e.message; $('#pGo').disabled = false; return; }
     m.close(); presBar(); toast(T('Presenter mode is on', 'प्रस्तुतकर्ता मोड चालू'));
   };
+  $('#pGo').onclick = go; $('#pCode').onkeydown = e => { if (e.key === 'Enter') go(); };
+  setTimeout(() => $('#pCode') && $('#pCode').focus(), 80);
 }
 async function presenterSwitch(role) {
   if (role === 'home') { location.hash = '#/'; route(); return true; }
@@ -2132,18 +2179,19 @@ async function presenterSwitch(role) {
   return true;
 }
 async function presenterReset() {
-  const t = presTokens().admin; if (!t) { toast(T('Sign in as Admin first (Present button).', 'पहले एडमिन से साइन इन करें (Present बटन)।'), true); presenterOpen(); return; }
-  const m = modal(`<h3>${esc(T('Reset demo', 'डेमो रीसेट'))}</h3><p>${esc(T('This removes only the demo trips, pickups, receipts, alerts and demo households. Real places, routes and survey data stay.', 'यह सिर्फ डेमो ट्रिप, पिकअप, रसीदें, अलर्ट और डेमो घर हटाएगा। असली स्थान, रास्ते और सर्वे डेटा रहेंगे।'))}</p><div class="row" style="margin-top:12px"><button class="btn bad" id="rYes">${esc(T('Reset now', 'अभी रीसेट करें'))}</button><button class="btn grey" id="rNo">${esc(T('Cancel', 'रद्द करें'))}</button></div>`);
+  const t = presTokens().incharge; if (!t) { toast(T('Open Present mode first.', 'पहले प्रस्तुति मोड खोलें।'), true); presenterOpen(); return; }
+  const hh = presHH() || 'HH-013';
+  const m = modal(`<h3>${esc(T('Reset demo', 'डेमो रीसेट'))}</h3><p>${esc(T('This clears the demo trips and everything for ' + hh + ' (bags, fines, appeals, reports). The household record and the survey data stay.', 'यह डेमो ट्रिप और ' + hh + ' का सब कुछ (बैग, जुर्माने, अपील, रिपोर्ट) हटाएगा। घर का रिकॉर्ड और सर्वे डेटा रहेगा।'))}</p><div class="row" style="margin-top:12px"><button class="btn bad" id="rYes">${esc(T('Reset', 'रीसेट'))}</button><button class="btn grey" id="rNo">${esc(T('Cancel', 'रद्द करें'))}</button></div>`);
   $('#rNo').onclick = m.close;
   $('#rYes').onclick = async () => {
     $('#rYes').disabled = true;
-    try { const r = await api('clearDemo', { token: t.token }, { timeout: 60000 }); m.close(); try { localStorage.removeItem('ww_hh'); } catch (e) {} S.st = null; toast(T('Demo reset: ', 'डेमो रीसेट: ') + Object.keys(r.removed || {}).map(k => k + ' ' + r.removed[k]).join(', ')); route(); }
+    try { const r = await api('demoResetHH', { token: t.token, householdId: hh }, { timeout: 60000 }); m.close(); toast(T('Demo reset', 'डेमो रीसेट हुआ')); route(); }
     catch (e) { toast(e.message, true); $('#rYes').disabled = false; }
   };
 }
 function judgeQr() {
   const url = location.href.split('#')[0] + '#/judge';
-  const m = modal(`<h3>${esc(T('Judge and visitor link', 'निर्णायक और आगंतुक लिंक'))}</h3><div style="text-align:center"><img src="${qrImg(url, 6)}" alt="QR" style="width:min(70vw,280px);image-rendering:pixelated"><p class="muted" style="word-break:break-all;margin-top:6px">${esc(url)}</p><p class="muted">${esc(T('Opens a read-only view: evidence, method, live screen, hill next steps. No login.', 'केवल देखने वाला दृश्य खुलता है: प्रमाण, विधि, लाइव स्क्रीन, पहाड़ी अगले कदम। लॉगिन नहीं।'))}</p></div><div class="row" style="margin-top:10px;justify-content:center"><button class="btn grey" id="qClose">${esc(T('Close', 'बंद करें'))}</button></div>`);
+  const m = modal(`<h3>${esc(T('Judge and visitor link', 'निर्णायक और आगंतुक लिंक'))}</h3><div style="text-align:center"><img src="${qrImg(url, 6)}" alt="QR" style="width:min(70vw,280px);image-rendering:pixelated"><p class="muted" style="word-break:break-all;margin-top:6px">${esc(url)}</p><p class="muted">${esc(T('Opens a read-only view: evidence, method, live screen, hill next steps. No login.', 'केवल देखने वाला दृश्य खुलता है: प्रमाण, विधि, लाइव स्क्रीन, पहाड़ी अगले कदम। लॉगिन नहीं।'))}</p><div class="row" style="justify-content:center;margin-top:10px"><button class="btn" id="qClose">OK</button></div></div>`);
   $('#qClose').onclick = m.close;
 }
 function presBar() {
@@ -2152,52 +2200,93 @@ function presBar() {
   if (!on) { if (b) b.remove(); document.body.classList.remove('pres'); return; }
   if (!b) { b = document.createElement('div'); b.id = 'presBar'; document.body.appendChild(b); }
   document.body.classList.add('pres');
-  const chips = [['home', 'Home', 'होम'], ['citizen', 'Citizen', 'नागरिक'], ['driver', 'Driver', 'चालक'], ['mrf', 'MRF', 'एमआरएफ'], ['incharge', 'In-charge', 'प्रभारी'], ['admin', 'Admin', 'एडमिन'], ['screen', 'Screen', 'स्क्रीन']];
-  b.innerHTML = `<div class="pb-row">${chips.map(c => `<button data-pr="${c[0]}">${esc(T(c[1], c[2]))}</button>`).join('')}<span class="pb-sp"></span><button data-pr="tour">▶ ${esc(T('Tour', 'टूर'))}</button><button data-pr="reset">♻ ${esc(T('Reset', 'रीसेट'))}</button><button data-pr="qr">QR</button><button data-pr="off">✕</button></div>`;
+  const chips = [['home', 'Home', 'होम'], ['citizen', 'Citizen', 'नागरिक'], ['driver', 'Driver', 'चालक'], ['mrf', 'MRF', 'एमआरएफ'], ['incharge', 'In-charge', 'प्रभारी'], ['screen', 'Screen', 'स्क्रीन']];
+  b.innerHTML = `<div class="pb-row">${chips.map(c => `<button data-pr="${c[0]}">${esc(T(c[1], c[2]))}</button>`).join('')}<span class="pb-sp"></span><button data-pr="run">${AUTO.on ? '■ ' + esc(T('Stop', 'रोकें')) : '▶ ' + esc(T('Run demo', 'डेमो चलाएँ'))}</button><button data-pr="reset">♻ ${esc(T('Reset', 'रीसेट'))}</button><button data-pr="qr">QR</button><button data-pr="off">✕</button></div>`;
   $$('button[data-pr]', b).forEach(x => x.onclick = () => {
     const k = x.dataset.pr;
-    if (k === 'tour') return tourStart(); if (k === 'reset') return presenterReset(); if (k === 'qr') return judgeQr();
-    if (k === 'off') { try { sessionStorage.removeItem('ww_presOn'); } catch (e) {} tourStop(); return presBar(); }
+    if (k === 'run') return autoRun(); if (k === 'reset') return presenterReset(); if (k === 'qr') return judgeQr();
+    if (k === 'off') { try { sessionStorage.removeItem('ww_presOn'); } catch (e) {} autoStop(); return presBar(); }
     presenterSwitch(k);
   });
 }
 
-/* ============================ GUIDED TOUR ============================ */
-const TOUR = [
-  { hash: '#/evidence', anchor: 'ev1', t: ['1 · The problem', '1 · समस्या'], d: ['Daporijo has no formal collection system. Half of the households we surveyed burn their waste, and most say they have no space to separate it.', 'दापोरिजो में संग्रह की कोई औपचारिक व्यवस्था नहीं। हमारे सर्वे के आधे घर कचरा जलाते हैं, और ज़्यादातर के पास अलग करने की जगह नहीं।'] },
-  { hash: '#/evidence', anchor: 'ev2', t: ['2 · The evidence', '2 · प्रमाण'], d: ['We collected data first: households, markets, road segments, scrap collectors and dump sites. The app is built from this, not from guesses.', 'हमने पहले डेटा जमा किया: घर, बाज़ार, सड़क खंड, कबाड़ वाले और कचरा-स्थल। ऐप इसी से बना है, अंदाज़े से नहीं।'] },
-  { role: 'admin', admin: 'routes', t: ['3 · The route', '3 · रास्ता'], d: ['Real roads and numbered stops. The route is chosen from the road survey so a truck can actually enter.', 'असली सड़कें और क्रमवार पड़ाव। रास्ता सड़क सर्वे से चुना गया है ताकि ट्रक सच में जा सके।'] },
-  { role: 'citizen', t: ['4 · The citizen', '4 · नागरिक'], d: ['A household registers, gets QR bag tags, and sees how far the truck is.', 'घर पंजीकरण करता है, QR बैग टैग पाता है और देखता है कि ट्रक कितनी दूर है।'] },
-  { role: 'driver', t: ['5 · The driver', '5 · चालक'], d: ['The driver scans each bag, enters the weight, and can skip a blocked stop. Every pickup is recorded.', 'चालक हर बैग स्कैन करता है, वज़न लिखता है और बंद पड़ाव छोड़ सकता है। हर पिकअप दर्ज होता है।'] },
-  { role: 'mrf', t: ['6 · The MRF', '6 · एमआरएफ'], d: ['The facility receives the load, sorts it and weighs each type. Dry waste becomes income (modelled at assumed rates).', 'केंद्र माल लेता है, छाँटता है और हर प्रकार तौलता है। सूखा कचरा आमदनी बनता है (मानी हुई दरों पर)।'] },
-  { role: 'incharge', t: ['7 · The administration', '7 · प्रशासन'], d: ['The district in-charge sees live trucks, alerts and totals on one screen, and can decide.', 'ज़िला प्रभारी एक स्क्रीन पर लाइव ट्रक, अलर्ट और कुल देखता है और निर्णय ले सकता है।'] },
-  { hash: '#/hill', t: ['8 · What comes next', '8 · आगे क्या'], d: ['Colonies where no vehicle can go. We walked Hill Top, mapped it and surveyed it. Next: a footpath service with a local carrier and a drop point at the road end.', 'जहाँ कोई वाहन नहीं जा सकता। हमने हिल टॉप पैदल नापा, नक्शा बनाया और सर्वे किया। आगे: स्थानीय वाहक और सड़क के सिरे पर ड्रॉप पॉइंट वाली पैदल सेवा।'] },
-];
-const TOUR_JUDGE = [0, 1, 7];
-let tourI = -1;
-function tourOpen() { return tourI >= 0; }
-function tourStop() { tourI = -1; const b = $('#tourBar'); if (b) b.remove(); document.body.classList.remove('touring'); }
-function tourSteps() { return presTokens().admin || presTokens().driver ? TOUR.map((s, i) => i) : TOUR_JUDGE; }
-function tourStart() { tourI = 0; tourShow(0); }
-async function tourShow(n) {
-  const steps = tourSteps(); n = Math.max(0, Math.min(steps.length - 1, n)); tourI = n;
-  const s = TOUR[steps[n]];
-  if (s.role) {
-    if (s.admin) adminTab = s.admin;
-    const ok = await presenterSwitch(s.role);
-    if (!ok) { tourStop(); return; }
-  } else if (location.hash !== s.hash) { location.hash = s.hash; } else { route(); }
-  let b = $('#tourBar'); if (!b) { b = document.createElement('div'); b.id = 'tourBar'; document.body.appendChild(b); }
-  document.body.classList.add('touring');
-  b.innerHTML = `<div class="tb-in"><div class="tb-top"><b class="tb-t">${esc(T(s.t[0], s.t[1]))}</b><span class="tb-n">${n + 1} / ${steps.length}</span></div><div class="tb-d">${esc(T(s.d[0], s.d[1]))}</div>
-    <div class="tb-btn"><button class="btn grey" id="tbBack" ${n === 0 ? 'disabled' : ''}>← ${esc(T('Back', 'पीछे'))}</button><button class="btn grey" id="tbEnd">${esc(T('Exit', 'बाहर'))}</button><button class="btn big" id="tbNext">${n === steps.length - 1 ? esc(T('Finish', 'पूरा')) : esc(T('Next', 'आगे')) + ' →'}</button></div></div>`;
-  $('#tbBack').onclick = () => tourShow(n - 1);
-  $('#tbEnd').onclick = tourStop;
-  $('#tbNext').onclick = () => { if (n >= steps.length - 1) tourStop(); else tourShow(n + 1); };
-  if (s.anchor) setTimeout(() => { const el = document.getElementById(s.anchor); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 400);
-  else window.scrollTo(0, 0);
+/* ============================ AUTO RUN (presenter) ============================
+   Runs the demo household through the real screens and the real backend:
+   citizen bag registered on the phone, driver trip, MRF inspection (Poor), a real Appeal tap on the phone, in-charge decision.
+   Only the demo household takes part. Nothing is drawn on top of the app. */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+function autoStop(quiet) {
+  const was = AUTO.on; AUTO.on = false; AUTO.phase = ''; AUTO.tripRes = null;
+  if (was && !quiet) toast(T('Demo stopped', 'डेमो रुका'));
+  presBar();
 }
-window.addEventListener('keydown', e => { if (!tourOpen()) return; if (e.key === 'ArrowRight') $('#tbNext') && $('#tbNext').click(); if (e.key === 'ArrowLeft') $('#tbBack') && $('#tbBack').click(); if (e.key === 'Escape') tourStop(); });
+async function autoWait(fn, maxMs, every) {
+  const t0 = Date.now();
+  while (AUTO.on && Date.now() - t0 < maxMs) { let r = null; try { r = await fn(); } catch (e) {} if (r) return r; await sleep(every || 1500); }
+  return null;
+}
+async function autoRun() {
+  if (AUTO.on) return autoStop();
+  const P = presTokens();
+  if (!(P.driver && P.mrf && P.incharge)) { presenterOpen(); return; }
+  const hh = presHH() || 'HH-013';
+  Object.assign(AUTO, { on: true, phase: 'start', hh, picked: false, skipped: false, tripRes: null, bag: '', place: '', trip: null });
+  presBar();
+  const tk = r => ({ token: P[r].token });
+  try {
+    const H = await api('household', { id: hh });
+    if (!H.found) throw new Error('Demo household ' + hh + ' is not registered.');
+    AUTO.place = H.household.PlaceID;
+    const routeId = (H.routes && H.routes[0]) || '';
+    if (!routeId) throw new Error('No active route serves ' + hh + '.');
+    AUTO.route = routeId;
+    /* 1. citizen: the student scans a bag on the phone. If nothing is scanned in 25 s, the app registers a free wet bag itself. */
+    await presenterSwitch('screen'); await sleep(1500);
+    let bag = await autoWait(async () => { const r = await api('myBags', { id: hh }); return (r.bags || []).filter(b => b.Stream === 'Wet' && !b.Uses)[0] || null; }, 25000, 2000);
+    if (!AUTO.on) return;
+    if (!bag) {
+      const bl = await api('bagList', tk('incharge'));
+      const free = (bl.bags || []).filter(b => b.Stream === 'Wet' && !b.HouseholdID)[0];
+      if (!free) throw new Error('No free wet bag is left. Issue more bags in Admin.');
+      await api('bagRegister', { householdId: hh, bagId: free.BagID }); bag = free;
+    }
+    AUTO.bag = bag.BagID;
+    /* 2. driver: starts the trip and drives the route on the real driver screen. The driver code takes over (autopilot). */
+    AUTO.phase = 'drive';
+    await new Promise(res => { AUTO.tripRes = res; presenterSwitch('driver'); });
+    if (!AUTO.on) return;
+    await sleep(1000);
+    /* 3. MRF: the bag is inspected as Poor (fine reaches the phone), then the load is received */
+    await presenterSwitch('mrf'); await sleep(4500);
+    if (!AUTO.on) return;
+    const pend = await api('pendingBags', tk('mrf'));
+    const sc = (pend.list || []).filter(x => String(x.HouseholdID).toUpperCase() === hh.toUpperCase())[0];
+    if (sc) { await api('inspectBag', Object.assign({ scanId: sc.ScanID, seg: 'Poor' }, tk('mrf'))); }
+    if (AUTO.trip) {
+      let kg = 0; try { const tp = await api('tripPickups', Object.assign({ id: AUTO.trip }, tk('mrf'))); kg = (tp.pickups || []).reduce((q, x) => q + num(x.WeightKg), 0); } catch (e) {}
+      kg = kg || 3.2;
+      const f = v => (kg * v).toFixed(1);
+      try { await api('receive', Object.assign({ tripId: AUTO.trip, organic: f(.35), plastic: f(.08), paper: f(.07), glass: '0', metal: f(.02), other: f(.1), rejected: f(.38), notes: 'Demo load' }, tk('mrf'))); } catch (e) {}
+    }
+    route(); await sleep(4000);
+    if (!AUTO.on) return;
+    /* 4. the student taps Appeal on the phone. We wait for the real appeal (about 30 s), then the in-charge decides. */
+    await presenterSwitch('incharge');
+    const ap = await autoWait(async () => { const r = await api('followUps', tk('incharge')); return (r.list || []).filter(x => String(x.HouseholdID).toUpperCase() === hh.toUpperCase() && x.AppealID && x.Appeal === 'Open')[0] || null; }, 30000, 2000);
+    if (!AUTO.on) return;
+    if (ap) {
+      route(); await sleep(3500);
+      if (!AUTO.on) return;
+      try { await api('decideAppeal', Object.assign({ id: ap.AppealID, decision: 'Accepted', note: 'Checked with the MRF photo. Fine waived.' }, tk('incharge'))); } catch (e) { toast(e.message, true); }
+      route(); await sleep(3500);
+    }
+    if (!AUTO.on) return;
+    await presenterSwitch('screen'); await sleep(2500);
+  } catch (e) { toast(e.message, true); }
+  autoStop(true);
+}
+
+/* ============================ GUIDED TOUR ============================ */
 window.addEventListener('load', () => { setTimeout(presBar, 0); });
 </script>
 </body>
