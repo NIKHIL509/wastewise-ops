@@ -188,6 +188,7 @@ body.screenmode main{max-width:none;padding:0}
 #presBar button{background:#1F4A26;color:#fff;border:1px solid #2E6B38;border-radius:999px;padding:6px 11px;font-size:12.5px;font-weight:600}
 #presBar .pb-sp{flex:1}
 body.pres{padding-bottom:64px}
+@media(max-width:600px){#bEvid,#bMeth{display:none}}
 .leaflet-control-layers-toggle{background-image:none!important;width:auto!important;height:auto!important;padding:6px 10px;font:600 12px system-ui,sans-serif;color:#222}.leaflet-control-layers-toggle:after{content:'Layers ▾'}
 .colLbl span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:700 11px/1 system-ui,sans-serif;color:#102a43;background:rgba(255,255,255,.82);padding:2px 6px;border-radius:9px;box-shadow:0 1px 3px rgba(0,0,0,.25);pointer-events:none}
 .mapLeg{background:rgba(255,255,255,.92);padding:6px 8px;border-radius:8px;font:11px/1.5 system-ui,sans-serif;color:#222;box-shadow:0 1px 4px rgba(0,0,0,.3)}.mapLeg i{display:inline-block;width:16px;height:5px;border-radius:3px;margin-right:6px;vertical-align:middle}
@@ -389,6 +390,7 @@ function post(action, payload) {
    The app always uses this position for the Depot, so no database change is needed and every trip starts here. */
 const DEPOT = { Name: 'UD Department vehicle depot', Lat: 27.982110, Lng: 94.217117 };
 function fixDepot(st) {
+  (st.places || []).forEach(p => { if (p.Name) p.Name = String(p.Name).replace(/\s*\(\s*PLACEHOLDER[^)]*\)/i, ''); });
   (st.places || []).forEach(p => { if (p.Type === 'Depot') { p.Name = DEPOT.Name; p.Lat = DEPOT.Lat; p.Lng = DEPOT.Lng; p.Source = 'GPS'; p.Notes = 'UD department vehicle depot, GPS tag'; } });
   return st;
 }
@@ -1158,7 +1160,7 @@ VIEWS.driver = async v => {
     try { const d = await api('startTrip', { routeId: $('#dRoute').value, vehicleId: $('#dVeh').value }); await driverTrip(v, d.trip); }
     catch (e) { $('#dMsg').textContent = e.message; }
   };
-  if (AUTO.on && AUTO.phase === 'drive') { AUTO.phase = 'driving'; if (AUTO.route) $('#dRoute').value = AUTO.route; setTimeout(() => { if (AUTO.on && $('#dStart')) $('#dStart').click(); }, 900); }
+  if (AUTO.on && AUTO.phase === 'drive') { AUTO.phase = 'driving'; if (AUTO.route) { const av = vehs.find(x => x.RouteID === AUTO.route); if (av) $('#dVeh').value = av.VehicleID; $('#dRoute').value = AUTO.route; } setTimeout(() => { if (AUTO.on && $('#dStart')) $('#dStart').click(); }, 900); }
   $$('[data-end]').forEach(b => b.onclick = async () => {
     if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = T('Sure?', 'पक्का?'); setTimeout(() => { delete b.dataset.sure; b.textContent = T('End', 'खत्म'); }, 4000); return; }
     try { await api('endTrip', { tripId: b.dataset.end }); toast(T('Trip ended.', 'ट्रिप खत्म।')); route(); } catch (e) { toast(e.message, true); }
@@ -1422,7 +1424,7 @@ async function driverTrip(v, trip, loc0) {
   /* keep the phone awake so pings and the demo drive are not paused when the screen dims */
   (function wl() { try { if (navigator.wakeLock) { const g = S.gen; navigator.wakeLock.request('screen').then(l => { S.timers.push(setInterval(() => { if (g !== S.gen) { try { l.release(); } catch (e) {} } }, 1000)); }).catch(() => {}); document.addEventListener('visibilitychange', function f() { if (S.gen !== g0) { document.removeEventListener('visibilitychange', f); return; } if (document.visibilityState === 'visible') { pingNow(); navigator.wakeLock.request('screen').catch(() => {}); } }); } } catch (e) {} const g0 = S.gen; })();
   moveTruck(); renderNext(); pingNow();
-  if (AUTO.on && AUTO.phase === 'driving') { D.f = 14; AUTO.trip = trip.TripID; setTimeout(() => { if (AUTO.on && !D.moving && !D.ended) startDrive(); }, 1200); }
+  if (AUTO.on && AUTO.phase === 'driving') { D.f = 16; AUTO.trip = trip.TripID; try { const dm = $('#dMap'); const cr = dm && dm.nextElementSibling; if (cr) cr.style.display = 'none'; } catch (e) {} setTimeout(() => { if (AUTO.on && !D.moving && !D.ended) startDrive(); }, 1200); }
 }
 
 /* ============================ MRF ============================ */
@@ -1666,7 +1668,7 @@ VIEWS.screen = async v => {
     </div>
     <div class="tick" id="sTick"></div></div>`;
   $('#sDemo').textContent = S.st.config.DemoMode ? T('Prototype · partly simulated · real roads and places', 'प्रोटोटाइप · आंशिक सिम्युलेटेड · असली सड़कें और स्थान') : '';
-  const clock = () => { $('#sClock').textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
+  const clock = () => { const ce = $('#sClock'); if (ce) ce.textContent = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }); };
   clock(); setTimer(clock, 1000);
   $('#sFull').onclick = () => { try { document.documentElement.requestFullscreen(); } catch (e) {} };
   const exit = () => { try { document.fullscreenElement && document.exitFullscreen(); } catch (e) {} location.hash = '#/incharge'; };
@@ -2260,6 +2262,9 @@ async function autoRun() {
     const routeId = (H.routes && H.routes[0]) || '';
     if (!routeId) throw new Error('No active route serves ' + hh + '.');
     AUTO.route = routeId;
+    if (LANG !== 'en') setLang('en');
+    /* a trip left running from an earlier test would show a stuck truck on the citizen phone: close it first (demo mode only) */
+    if (S.st && S.st.config.DemoMode) { try { const lv = await api('live'); for (const t of (lv.active || []).filter(t => t.Status === 'Running')) await api('endTrip', { tripId: t.TripID, token: P.driver.token }); } catch (e) {} }
     /* 1. citizen: the student scans a bag on the phone. If nothing is scanned in 45 s, the app registers a free wet bag itself. */
     await presenterSwitch('screen'); await sleep(1500);
     toast(T('Waiting for the bag scan on the citizen phone', 'नागरिक फ़ोन पर बैग स्कैन की प्रतीक्षा'));
