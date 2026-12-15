@@ -188,6 +188,7 @@ body.screenmode main{max-width:none;padding:0}
 #presBar button{background:#1F4A26;color:#fff;border:1px solid #2E6B38;border-radius:999px;padding:6px 11px;font-size:12.5px;font-weight:600}
 #presBar .pb-sp{flex:1}
 body.pres{padding-bottom:64px}
+.leaflet-control-layers-toggle{background-image:none!important;width:auto!important;height:auto!important;padding:6px 10px;font:600 12px system-ui,sans-serif;color:#222}.leaflet-control-layers-toggle:after{content:'Layers ▾'}
 .colLbl span{position:absolute;transform:translate(-50%,-50%);white-space:nowrap;font:700 11px/1 system-ui,sans-serif;color:#102a43;background:rgba(255,255,255,.82);padding:2px 6px;border-radius:9px;box-shadow:0 1px 3px rgba(0,0,0,.25);pointer-events:none}
 .mapLeg{background:rgba(255,255,255,.92);padding:6px 8px;border-radius:8px;font:11px/1.5 system-ui,sans-serif;color:#222;box-shadow:0 1px 4px rgba(0,0,0,.3)}.mapLeg i{display:inline-block;width:16px;height:5px;border-radius:3px;margin-right:6px;vertical-align:middle}
 #tourBar{position:fixed;left:0;right:0;bottom:0;z-index:90;display:flex;justify-content:center;padding:10px;padding-bottom:max(10px,env(safe-area-inset-bottom));pointer-events:none}
@@ -602,13 +603,26 @@ const AUTO = { on: false, phase: '' };
 
 /* Road-survey layer: DAPO 100 survey (form FS1), road segments with GPS start and end points. Straight lines between the two points. */
 const ROADSURVEY = [["DPO-R001","Colony Road",0.47,5.7,"Small pickup","ends in Cremation ground",[[27.984317,94.224891],[27.98273,94.229315]]],["DPO-R001-01","",0.29,null,"","",[[27.984494,94.226598],[27.98276,94.229253]]],["DPO-R001-02","",0.11,null,"","",[[27.98489,94.227402],[27.98439,94.227964]]],["DPO-R001-03","",0.02,null,"","",[[27.985217,94.22764],[27.985286,94.228186]]],["DPO-R001-04","",0.0,null,"","",[[27.984474,94.228186],[27.984519,94.228582]]],["DPO-R001-05","",0.11,null,"","",[[27.984541,94.228077],[27.983958,94.227158]]],["DPO-R001-06","",0.01,null,"","",[[27.984392,94.228226],[27.984312,94.227978]]],["DPO-R001-07","",0.03,null,"","",[[27.984447,94.228228],[27.984235,94.228609]]],["DPO-R003","Market Road",0.78,8.0,"Large truck","Ends in Tigre Colony Junction",[[27.986027,94.220486],[27.991413,94.220548]]],["DPO-R003-04","",0.17,null,"","",[[27.990223,94.221839],[27.990318,94.222557]]],["DPO-R006","",0.14,null,"","",[[27.989417,94.224435],[27.988446,94.225365]]],["DPO-R002","",null,null,"","",[[27.992878,94.218227]]],["DPO-R003-01","",null,null,"","",[[27.987194,94.221821]]],["DPO-R003-02","",null,null,"","",[[27.988564,94.222549]]],["DPO-R003-03","",null,null,"","",[[27.990032,94.221563]]],["DPO-R005","",null,null,"","",[[27.989417,94.224435]]],["DPO-R007","",null,null,"","",[[27.992729,94.223067]]]];
+const SURVEYPTS = [];
+const SNAP = {};
+function snapLine(line, p) {
+  /* follow the real road between the surveyed start and end points (OSRM); keeps the straight line if the service is unreachable */
+  const k = p.join('|');
+  if (SNAP[k]) { if (SNAP[k] !== 1) line.setLatLngs(SNAP[k]); return; }
+  SNAP[k] = 1;
+  fetch('https://router.project-osrm.org/route/v1/driving/' + p[0][1] + ',' + p[0][0] + ';' + p[1][1] + ',' + p[1][0] + '?overview=full&geometries=geojson').then(r => r.json()).then(d => {
+    const c = d && d.routes && d.routes[0] && d.routes[0].geometry.coordinates; if (!c || c.length < 2) return;
+    const ll = c.map(q => [q[1], q[0]]); SNAP[k] = ll; line.setLatLngs(ll);
+  }).catch(() => {});
+}
 function surveyLayer() {
   const g = L.layerGroup();
+  SURVEYPTS.forEach(q => L.circleMarker([q[1], q[2]], { radius: 4, color: '#fff', weight: 1.5, fillColor: '#1565C0', fillOpacity: 1 }).bindTooltip(esc(q[0])).addTo(g));
   ROADSURVEY.forEach(r => {
     const p = r[6], id = r[0], main = !/-\d+$/.test(id);
     const col = r[4] === 'Large truck' ? '#2E7D32' : r[4] === 'Small pickup' ? '#EF6C00' : '#607D8B';
     const tip = `<b>${esc(id)}</b>${r[1] ? ' · ' + esc(r[1]) : ''}<br>${r[2] ? r[2] + ' km' : ''}${r[3] ? ' · ' + r[3] + ' m wide' : ''}${r[4] ? ' · ' + esc(r[4]) : ''}${r[5] ? '<br>' + esc(r[5]) : ''}`;
-    if (p.length > 1) L.polyline(p, { color: col, weight: main ? 6 : 3.5, opacity: .85, dashArray: r[4] ? null : '6 5', lineCap: 'round' }).bindTooltip(tip, { sticky: true }).addTo(g);
+    if (p.length > 1) { const ln = L.polyline(p, { color: col, weight: main ? 6 : 4, opacity: .9, lineCap: 'round' }).bindTooltip(tip, { sticky: true }).addTo(g); snapLine(ln, p); }
     else L.circleMarker(p[0], { radius: 4, color: '#fff', weight: 1, fillColor: '#607D8B', fillOpacity: 1 }).bindTooltip(tip).addTo(g);
   });
   return g;
@@ -625,9 +639,15 @@ function makeMap(el, opts) {
   const c = S.st.config;
   const m = L.map(el, { zoomControl: true, attributionControl: true }).setView([c.MapCenterLat, c.MapCenterLng], (opts && opts.zoom) || 15);
   const dark = opts && opts.dark;
-  const street = L.tileLayer(dark ? 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png' : 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' + (dark ? ' &copy; CARTO' : '') }).addTo(m);
-  const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagery &copy; Esri' });
-  const bases = {}; bases[T('Street', 'सड़क')] = street; bases[T('Satellite', 'सैटेलाइट')] = sat;
+  const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/';
+  const street = L.tileLayer(ESRI + 'World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Tiles &copy; Esri' });
+  const darkb = L.tileLayer(ESRI + 'Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16, attribution: 'Tiles &copy; Esri' });
+  const sat = L.layerGroup([L.tileLayer(ESRI + 'World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imagery &copy; Esri' }), L.tileLayer(ESRI + 'Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16, opacity: .9 }), L.tileLayer(ESRI + 'Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, maxNativeZoom: 16 })]);
+  const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' });
+  const bases = {};
+  if (dark) bases[T('Dark', 'गहरा')] = darkb;
+  bases[T('Street', 'सड़क')] = street; bases[T('Satellite', 'सैटेलाइट')] = sat; bases['OpenStreetMap'] = osm;
+  (dark ? darkb : street).addTo(m);
   const over = {};
   if (!(opts && opts.plain)) {
     const sv = surveyLayer().addTo(m), cl = colonyLayer().addTo(m);
