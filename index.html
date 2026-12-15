@@ -1368,7 +1368,7 @@ async function driverTrip(v, trip, loc0) {
     try {
       if (cur.PlaceID === AUTO.place && !AUTO.picked) {
         const d = await api('pickup', { tripId: trip.TripID, bagId: AUTO.bag, stream: 'Wet', kg: '3.2' });
-        D.pk.push(d.pickup); D.here++; AUTO.picked = true; renderNext(); toast(`${T('Saved', 'सेव हुआ')} · 3.2 kg Wet · ${AUTO.hh}`); await sleep(2200);
+        D.pk.push(d.pickup); D.here++; AUTO.picked = true; renderNext(); toast(`${T('Saved', 'सेव हुआ')} · 3.2 kg Wet · ${AUTO.hh}`); await sleep(3200);
       } else if (!AUTO.skipped && cur.PlaceID !== AUTO.place) {
         await api('skip', { tripId: trip.TripID, placeId: cur.PlaceID, reason: 'Bags not ready' }); AUTO.skipped = true;
         toast(T('Stop skipped. The in-charge and the citizen are told.', 'पड़ाव छोड़ा। प्रभारी और नागरिक को बताया गया।')); await sleep(1800);
@@ -1422,7 +1422,7 @@ async function driverTrip(v, trip, loc0) {
   /* keep the phone awake so pings and the demo drive are not paused when the screen dims */
   (function wl() { try { if (navigator.wakeLock) { const g = S.gen; navigator.wakeLock.request('screen').then(l => { S.timers.push(setInterval(() => { if (g !== S.gen) { try { l.release(); } catch (e) {} } }, 1000)); }).catch(() => {}); document.addEventListener('visibilitychange', function f() { if (S.gen !== g0) { document.removeEventListener('visibilitychange', f); return; } if (document.visibilityState === 'visible') { pingNow(); navigator.wakeLock.request('screen').catch(() => {}); } }); } } catch (e) {} const g0 = S.gen; })();
   moveTruck(); renderNext(); pingNow();
-  if (AUTO.on && AUTO.phase === 'driving') { D.f = 25; AUTO.trip = trip.TripID; setTimeout(() => { if (AUTO.on && !D.moving && !D.ended) startDrive(); }, 1200); }
+  if (AUTO.on && AUTO.phase === 'driving') { D.f = 14; AUTO.trip = trip.TripID; setTimeout(() => { if (AUTO.on && !D.moving && !D.ended) startDrive(); }, 1200); }
 }
 
 /* ============================ MRF ============================ */
@@ -2260,9 +2260,10 @@ async function autoRun() {
     const routeId = (H.routes && H.routes[0]) || '';
     if (!routeId) throw new Error('No active route serves ' + hh + '.');
     AUTO.route = routeId;
-    /* 1. citizen: the student scans a bag on the phone. If nothing is scanned in 25 s, the app registers a free wet bag itself. */
+    /* 1. citizen: the student scans a bag on the phone. If nothing is scanned in 45 s, the app registers a free wet bag itself. */
     await presenterSwitch('screen'); await sleep(1500);
-    let bag = await autoWait(async () => { const r = await api('myBags', { id: hh }); return (r.bags || []).filter(b => b.Stream === 'Wet' && !b.Uses)[0] || null; }, 25000, 2000);
+    toast(T('Waiting for the bag scan on the citizen phone', 'नागरिक फ़ोन पर बैग स्कैन की प्रतीक्षा'));
+    let bag = await autoWait(async () => { const r = await api('myBags', { id: hh }); return (r.bags || []).filter(b => b.Stream === 'Wet' && !b.Uses)[0] || null; }, 45000, 1500);
     if (!AUTO.on) return;
     if (!bag) {
       const bl = await api('bagList', tk('incharge'));
@@ -2288,7 +2289,7 @@ async function autoRun() {
       const f = v => (kg * v).toFixed(1);
       try { await api('receive', Object.assign({ tripId: AUTO.trip, organic: f(.35), plastic: f(.08), paper: f(.07), glass: '0', metal: f(.02), other: f(.1), rejected: f(.38), notes: 'Demo load' }, tk('mrf'))); } catch (e) {}
     }
-    route(); await sleep(4000);
+    route(); await sleep(6000);
     if (!AUTO.on) return;
     /* 4. the student taps Appeal on the phone. We wait for the real appeal (about 30 s), then the in-charge decides. */
     await presenterSwitch('incharge');
