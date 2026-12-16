@@ -1369,11 +1369,17 @@ async function driverTrip(v, trip, loc0) {
     const cur = stops[D.k];
     try {
       if (cur.PlaceID === AUTO.place && !AUTO.picked) {
-        const d = await api('pickup', { tripId: trip.TripID, bagId: AUTO.bag, stream: 'Wet', kg: '3.2' });
-        D.pk.push(d.pickup); D.here++; AUTO.picked = true; renderNext(); toast(`${T('Saved', 'सेव हुआ')} · 3.2 kg Wet · ${AUTO.hh}`); await sleep(3200);
+        AUTO.picked = true; await sleep(1200);
+        for (const b of AUTO.bags) {
+          try {
+            const d = await api('pickup', { tripId: trip.TripID, bagId: b.id, stream: b.stream, kg: b.kg });
+            D.pk.push(d.pickup); D.here++; renderNext(); toast(`${T('Saved', 'सेव हुआ')} · ${b.kg} kg ${b.stream} · ${AUTO.hh}`);
+          } catch (e) { toast(e.message, true); }
+          await sleep(2800);
+        }
       } else if (!AUTO.skipped && cur.PlaceID !== AUTO.place) {
-        await api('skip', { tripId: trip.TripID, placeId: cur.PlaceID, reason: 'Bags not ready' }); AUTO.skipped = true;
-        toast(T('Stop skipped. The in-charge and the citizen are told.', 'पड़ाव छोड़ा। प्रभारी और नागरिक को बताया गया।')); await sleep(1800);
+        await sleep(900); await api('skip', { tripId: trip.TripID, placeId: cur.PlaceID, reason: 'Bags not ready' }); AUTO.skipped = true;
+        toast(T('Stop skipped. The in-charge and the citizen are told.', 'पड़ाव छोड़ा। प्रभारी और नागरिक को बताया गया।')); await sleep(2800);
       } else await sleep(400);
     } catch (e) { toast(e.message, true); }
     D.done.add(cur.PlaceID);
@@ -2252,7 +2258,7 @@ async function autoRun() {
   const P = presTokens();
   if (!(P.driver && P.mrf && P.incharge)) { presenterOpen(); return; }
   const hh = presHH() || 'HH-013';
-  Object.assign(AUTO, { on: true, phase: 'start', hh, picked: false, skipped: false, tripRes: null, bag: '', place: '', trip: null });
+  Object.assign(AUTO, { on: true, phase: 'start', hh, picked: false, skipped: false, tripRes: null, bag: '', bags: [], place: '', trip: null });
   presBar();
   const tk = r => ({ token: P[r].token });
   try {
@@ -2277,6 +2283,21 @@ async function autoRun() {
       await api('bagRegister', { householdId: hh, bagId: free.BagID }); bag = free;
     }
     AUTO.bag = bag.BagID;
+    AUTO.bags = [{ id: bag.BagID, stream: 'Wet', kg: '3.2', seg: 'Poor' }];
+    /* the household's other bags: one Good wet, one Partly wet, one Dry. Same household only. */
+    try {
+      await sleep(2500);
+      toast(T('Registering the other bags of this household', 'इस घर के बाकी बैग पंजीकृत हो रहे हैं'));
+      const bl2 = await api('bagList', tk('incharge'));
+      const freeB = (bl2.bags || []).filter(b => !b.HouseholdID && b.BagID !== bag.BagID);
+      const wets = freeB.filter(b => b.Stream === 'Wet'), drys = freeB.filter(b => b.Stream === 'Dry');
+      const plan = [[wets[0], 'Wet', '4.1', 'Good'], [wets[1], 'Wet', '2.6', 'Partly'], [drys[0], 'Dry', '5.4', 'Good']];
+      for (const [b, st, kg, sg] of plan) {
+        if (!b) continue;
+        await api('bagRegister', { householdId: hh, bagId: b.BagID }); AUTO.bags.push({ id: b.BagID, stream: st, kg, seg: sg });
+        toast(`${T('Bag registered', 'बैग पंजीकृत')} · ${b.BagID} · ${st === 'Wet' ? T('Wet', 'गीला') : T('Dry', 'सूखा')}`); await sleep(1800);
+      }
+    } catch (e) { toast(e.message, true); }
     /* 2. driver: starts the trip and drives the route on the real driver screen. The driver code takes over (autopilot). */
     AUTO.phase = 'drive';
     await new Promise(res => { AUTO.tripRes = res; presenterSwitch('driver'); });
@@ -2286,13 +2307,20 @@ async function autoRun() {
     await presenterSwitch('mrf'); await sleep(4500);
     if (!AUTO.on) return;
     const pend = await api('pendingBags', tk('mrf'));
-    const sc = (pend.list || []).filter(x => String(x.HouseholdID).toUpperCase() === hh.toUpperCase())[0];
-    if (sc) { await api('inspectBag', Object.assign({ scanId: sc.ScanID, seg: 'Poor' }, tk('mrf'))); }
+    const mine = (pend.list || []).filter(x => String(x.HouseholdID).toUpperCase() === hh.toUpperCase());
+    /* inspect dry first, then the Good wet, the Partly wet and last the Poor wet (the fine) */
+    const rank = id => { const o = AUTO.bags.find(q => q.id === id); return !o ? 9 : o.stream === 'Dry' ? 0 : o.seg === 'Good' ? 1 : o.seg === 'Partly' ? 2 : 3; };
+    mine.sort((p, q) => rank(p.BagID) - rank(q.BagID));
+    for (const sc of mine) {
+      const o = AUTO.bags.find(q => q.id === sc.BagID); if (!o || !AUTO.on) continue;
+      try { await api('inspectBag', Object.assign({ scanId: sc.ScanID, seg: o.seg }, tk('mrf'))); } catch (e) { toast(e.message, true); }
+      route(); await sleep(3000);
+    }
     if (AUTO.trip) {
       let kg = 0; try { const tp = await api('tripPickups', Object.assign({ id: AUTO.trip }, tk('mrf'))); kg = (tp.pickups || []).reduce((q, x) => q + num(x.WeightKg), 0); } catch (e) {}
-      kg = kg || 3.2;
+      kg = kg || 15.3;
       const f = v => (kg * v).toFixed(1);
-      try { await api('receive', Object.assign({ tripId: AUTO.trip, organic: f(.35), plastic: f(.08), paper: f(.07), glass: '0', metal: f(.02), other: f(.1), rejected: f(.38), notes: 'Demo load' }, tk('mrf'))); } catch (e) {}
+      try { await api('receive', Object.assign({ tripId: AUTO.trip, organic: f(.4), plastic: f(.13), paper: f(.12), glass: f(.02), metal: f(.03), other: f(.05), rejected: f(.25), notes: 'Demo load' }, tk('mrf'))); } catch (e) {}
     }
     route(); await sleep(6000);
     if (!AUTO.on) return;
@@ -2307,7 +2335,16 @@ async function autoRun() {
       route(); await sleep(3500);
     }
     if (!AUTO.on) return;
-    await presenterSwitch('screen'); await sleep(2500);
+    /* 5. a citizen problem report reaches the in-charge, who answers it */
+    try {
+      const rp = await api('report', { kind: 'missed', householdId: hh, note: 'Please check the truck timing for our lane.' });
+      route(); await sleep(4500);
+      if (!AUTO.on) return;
+      if (rp.alert) await api('resolveAlert', Object.assign({ id: rp.alert.AlertID, note: 'Checked the trip record. We will keep the same time next week.' }, tk('incharge')));
+      route(); await sleep(3500);
+    } catch (e) { toast(e.message, true); }
+    if (!AUTO.on) return;
+    await presenterSwitch('screen'); await sleep(6000);
   } catch (e) { toast(e.message, true); }
   autoStop(true);
 }
